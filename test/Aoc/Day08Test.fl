@@ -1,0 +1,15 @@
+module Aoc.Day08Test
+
+import Aoc.Day08 exposing (part1, part2)
+import Test exposing (expect, to)
+
+let sample = "Seed: abcde\nPassword start: 60\nPassword length: 8\n"
+
+suite "day 8" {
+  test "the worked example password" {
+    expect (part1 sample) |> to.equal "dceacbed"
+  }
+  test "the far password of the example" {
+    expect (part2 sample) |> to.equal "edebcaac"
+  }
+}

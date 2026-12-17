@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@flick-lang/runtime": "0.3.0"
+  },
+  "description": "Advent of Code 2026 solutions in Flick",
+  "flick": {
+    "compiler": "0.3.0"
+  },
+  "name": "advent-of-code-2026",
+  "packageManager": "pnpm@12.16.1",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0"
+}

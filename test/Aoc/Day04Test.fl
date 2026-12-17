@@ -1,0 +1,24 @@
+module Aoc.Day04Test
+
+import Aoc.Day04 exposing (part1, part2)
+import Test exposing (expect, to)
+
+let sample = "rgbrgbrgbr\n?rv\no??v???y\n??bg?v??\n??b?????\n???\n"
+
+suite "day 4" {
+  test "the worked example totals sixteen instructions" {
+    expect (part1 sample) |> to.equal 16
+  }
+  test "a known barcode needs its shortest period" {
+    expect (part1 "ababab\n") |> to.equal 2
+  }
+  test "a question mark joins either color" {
+    expect (part1 "a?a\n") |> to.equal 1
+  }
+  test "question marks can extend a period" {
+    expect (part1 "a?b?c?\n") |> to.equal 3
+  }
+  test "the long barcode joins the lines" {
+    expect (part2 "rro??\n?g\n?g???\n??r?????\n??g?\n??\nyy?v?o\n???v\nb?g??\n?y??v?or\n????r?o\n??\n?????\n?r??v?r\n") |> to.equal 16
+  }
+}

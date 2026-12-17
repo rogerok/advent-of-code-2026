@@ -1,0 +1,19 @@
+module Aoc.Day07Test
+
+import Aoc.Day07 exposing (part1, part2)
+import Test exposing (expect, to)
+
+let sample =
+  "A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B\n"
+
+suite "day 7" {
+  test "the worked example finds the shovel" {
+    expect (part1 sample) |> to.equal "10185,13797"
+  }
+  test "a known location is its own answer" {
+    expect (part1 "SHOVEL is at -5,12\n") |> to.equal "-5,12"
+  }
+  test "two midpoints determine each other" {
+    expect (part2 "A is at 0,0\nB is at 12,0\nX is between A and Y\nY is between B and X\n") |> to.equal "4,0"
+  }
+}

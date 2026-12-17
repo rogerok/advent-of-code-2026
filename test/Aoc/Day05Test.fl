@@ -1,0 +1,19 @@
+module Aoc.Day05Test
+
+import Aoc.Day05 exposing (part1, part2)
+import Test exposing (expect, to)
+
+suite "day 5" {
+  test "the worked example sums to 4268" {
+    expect (part1 "[9] [*9] [/2] [1->9] [oct] [bksp]") |> to.equal 4268
+  }
+  test "no buttons leaves zero" {
+    expect (part1 "") |> to.equal 0
+  }
+  test "the worked example with any number of presses" {
+    expect (part2 "[9] [*9] [/2] [1->9] [oct] [bksp]") |> to.equal 35332647
+  }
+  test "a single append button climbs to four ones" {
+    expect (part2 "[1]") |> to.equal 1234
+  }
+}

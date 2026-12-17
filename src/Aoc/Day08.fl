@@ -1,0 +1,77 @@
+/// Day 8: the password produced by the string extension algorithm.
+module Aoc.Day08 exposing (part1, part2)
+
+import BigInt
+import List
+import Option
+import String
+
+field : String -> String
+let field line =
+  match String.split ":" line with
+  | [_, value] -> String.trim value
+  | _ -> ""
+
+number : String -> Int
+let number text = Option.with_default 0 (Int.parse (String.trim text))
+
+reverse : String -> String
+let reverse text = String.join "" (List.reverse (String.chars text))
+
+extend : Int -> String -> Int -> String
+let rec extend step text target =
+  if String.length text >= target then
+    text
+  else
+    let slice = String.slice (step - 1) (2 * step - 1) text
+    extend (step + 1) (text ++ reverse slice) target
+
+/// The password of the given document.
+part1 : String -> String
+let part1 text =
+  let lines = String.lines (String.trim text)
+  let seed = field (Option.with_default "" (List.get 0 lines))
+  let start = number (field (Option.with_default "" (List.get 1 lines)))
+  let length = number (field (Option.with_default "" (List.get 2 lines)))
+  let extended = extend 1 seed (start + length - 1)
+  String.slice (start - 1) (start - 1 + length) extended
+
+big : String -> BigInt
+let big text = Option.with_default 0n (BigInt.parse text)
+
+big_int : Int -> BigInt
+let big_int value = Option.with_default 0n (BigInt.from_number (Int.to_float value))
+
+to_index : BigInt -> Int
+let to_index value = Option.with_default 0 (Int.parse (BigInt.to_string value))
+
+/// The letter at a 1-based position of the fully extended string.
+char_at : String -> BigInt -> String
+let rec char_at seed position =
+  let seed_length = big_int (String.length seed)
+  if position <= seed_length then
+    String.slice (to_index (position - 1n)) (to_index position) seed
+  else
+    let need = position - seed_length
+    let root = Option.with_default 0n (BigInt.sqrt (8n * need + 1n))
+    let estimate = (root - 1n) / 2n
+    let steps = if estimate * (estimate + 1n) / 2n >= need then estimate else estimate + 1n
+    let before = seed_length + steps * (steps - 1n) / 2n
+    let within = position - before
+    char_at seed (2n * steps - within)
+
+/// The password at an arbitrary 1-based start, built one letter at a time.
+password_at : String -> BigInt -> Int -> String
+let password_at seed start length =
+  List.range 0 length
+  |> List.map (fun offset -> char_at seed (start + big_int offset))
+  |> String.join ""
+
+/// The password with the security protocol's added start offset.
+part2 : String -> String
+let part2 text =
+  let lines = String.lines (String.trim text)
+  let seed = field (Option.with_default "" (List.get 0 lines))
+  let start = big (field (Option.with_default "" (List.get 1 lines)))
+  let length = number (field (Option.with_default "" (List.get 2 lines)))
+  password_at seed (start + 100000000000000n) length

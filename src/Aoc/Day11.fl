@@ -1,0 +1,129 @@
+/// Day 11: running the warehouse logistics software.
+module Aoc.Day11 exposing (part1, part2)
+
+import BigInt
+import List
+import Option
+import String
+
+type Condition = Always | Below BigInt | Above BigInt
+
+type Operation = Add BigInt | Reverse BigInt
+
+type Instruction = Instruction Operation Condition
+
+number : String -> BigInt
+let number text = Option.with_default 0n (BigInt.parse text)
+
+condition : List String -> Condition
+let condition tokens =
+  match tokens with
+  | ["if", "acc", "<", limit] -> Below (number limit)
+  | ["if", "acc", ">", limit] -> Above (number limit)
+  | _ -> Always
+
+parse_line : String -> Instruction
+let parse_line line =
+  match String.split " " line with
+  | ["acc", "=", "acc", "+", amount, ...rest] -> Instruction (Add (number amount)) (condition rest)
+  | ["acc", "=", value, "-", "acc", ...rest] ->
+    Instruction (Reverse (number value)) (condition rest)
+  | _ -> Instruction (Add 0n) Always
+
+active : Condition -> BigInt -> Bool
+let active condition_value acc =
+  match condition_value with
+  | Always -> true
+  | Below limit -> acc < limit
+  | Above limit -> acc > limit
+
+run : BigInt -> Instruction -> BigInt
+let run acc instruction =
+  match instruction with
+  | Instruction operation condition_value ->
+    if active condition_value acc then
+      match operation with
+      | Add amount -> acc + amount
+      | Reverse value -> value - acc
+    else
+      acc
+
+/// The location the software reports for item number 2026.
+part1 : String -> String
+let part1 text =
+  String.lines (String.trim text)
+  |> List.fold_left (fun acc line -> run acc (parse_line line)) 2026n
+  |> BigInt.to_string
+
+type alias Interval = (BigInt, BigInt)
+
+inverse : Operation -> List Interval -> List Interval
+let inverse operation intervals =
+  match operation with
+  | Add amount -> List.map (fun (lo, hi) -> (lo - amount, hi - amount)) intervals
+  | Reverse value -> List.map (fun (lo, hi) -> (value - hi, value - lo)) intervals |> List.reverse
+
+clip_low : BigInt -> List Interval -> List Interval
+let clip_low low intervals =
+  List.filter_map
+    (fun (lo, hi) ->
+      let lower = if lo < low then low else lo
+      if lower <= hi then Some (lower, hi) else None
+    )
+    intervals
+
+clip_high : BigInt -> List Interval -> List Interval
+let clip_high high intervals =
+  List.filter_map
+    (fun (lo, hi) ->
+      let upper = if hi > high then high else hi
+      if lo <= upper then Some (lo, upper) else None
+    )
+    intervals
+
+coalesce : List Interval -> List Interval
+let coalesce intervals =
+  step : List Interval -> List Interval -> List Interval
+  let rec step remaining merged =
+    match remaining with
+    | [] -> List.reverse merged
+    | [(lo, hi), ...rest] ->
+      match merged with
+      | [] -> step rest [(lo, hi)]
+      | [(lower, upper), ...tail] ->
+        if lo <= upper + 1n then
+          let extended = if hi > upper then hi else upper
+          step rest ([(lower, extended)] ++ tail)
+        else
+          step rest ([(lo, hi)] ++ merged)
+  step intervals []
+
+combine : List Interval -> List Interval -> List Interval
+let combine left right =
+  List.sort_by (fun (lo, _) (other, _) -> compare lo other) (left ++ right) |> coalesce
+
+preimage : Instruction -> List Interval -> List Interval
+let preimage instruction intervals =
+  match instruction with
+  | Instruction operation condition_value ->
+    match condition_value with
+    | Always -> inverse operation intervals
+    | Below limit ->
+      let passed = inverse operation intervals |> clip_high (limit - 1n)
+      let failed = clip_low limit intervals
+      combine passed failed
+    | Above limit ->
+      let passed = inverse operation intervals |> clip_low (limit + 1n)
+      let failed = clip_high limit intervals
+      combine passed failed
+
+interval_count : List Interval -> BigInt
+let interval_count = List.fold_left (fun total (lo, hi) -> total + hi - lo + 1n) 0n
+
+/// The number of location IDs that produce item number 2026.
+part2 : String -> String
+let part2 text =
+  let instructions = String.lines (String.trim text) |> List.map parse_line |> List.reverse
+  List.fold_left (preimage _2 _1) [(2026n, 2026n)] instructions
+  |> interval_count
+  |> BigInt.to_string

@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.flick/*
+!.flick/plugin-snapshots/
+inputs/

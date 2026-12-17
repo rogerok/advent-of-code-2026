@@ -1,0 +1,66 @@
+/// Runs one day of Advent of Code over an input file.
+module App.Main exposing (main)
+
+import Aoc.Day01
+import Aoc.Day02
+import Aoc.Day03
+import Aoc.Day04
+import Aoc.Day05
+import Aoc.Day06
+import Aoc.Day07
+import Aoc.Day08
+import Aoc.Day09
+import Aoc.Day10
+import Aoc.Day11
+import Aoc.Day12
+import App
+import File
+import Host
+import List
+import Platform
+import String
+
+type alias Day = { number : Int; part1 : String -> String; part2 : Option (String -> String) }
+
+days : List Day
+let days = [
+  { number = 1; part1 = show << Aoc.Day01.part1; part2 = Some (show << Aoc.Day01.part2) },
+  { number = 2; part1 = show << Aoc.Day02.part1; part2 = Some (show << Aoc.Day02.part2) },
+  { number = 3; part1 = show << Aoc.Day03.part1; part2 = Some (show << Aoc.Day03.part2) },
+  { number = 4; part1 = show << Aoc.Day04.part1; part2 = Some (show << Aoc.Day04.part2) },
+  { number = 5; part1 = show << Aoc.Day05.part1; part2 = Some (show << Aoc.Day05.part2) },
+  { number = 6; part1 = show << Aoc.Day06.part1; part2 = Some Aoc.Day06.part2 },
+  { number = 7; part1 = Aoc.Day07.part1; part2 = Some Aoc.Day07.part2 },
+  { number = 8; part1 = Aoc.Day08.part1; part2 = Some Aoc.Day08.part2 },
+  { number = 9; part1 = Aoc.Day09.part1; part2 = Some Aoc.Day09.part2 },
+  { number = 10; part1 = Aoc.Day10.part1; part2 = Some Aoc.Day10.part2 },
+  { number = 11; part1 = Aoc.Day11.part1; part2 = Some Aoc.Day11.part2 },
+  { number = 12; part1 = Aoc.Day12.part1; part2 = None },
+]
+
+report : Day -> String ->{Host.Console} Unit
+let report day input =
+  Platform.stdout_line ("Day \{day.number}, part 1: \{day.part1 input}")
+  match day.part2 with
+  | Some solve -> Platform.stdout_line ("Day \{day.number}, part 2: \{solve input}")
+  | None -> ()
+
+run : String -> String ->{Host.Console; AppError} Unit
+let run number_text input =
+  match Int.parse (String.trim number_text) with
+  | Some number ->
+    match List.find (_.number == number) days with
+    | Some day -> report day input
+    | None -> App.fail "unknown day: \{number_text}"
+  | None -> App.fail "day must be a number: \{number_text}"
+
+main : Unit ->{Host.Arguments, Host.Console, Async; AppError} Unit
+let main () = provide File.node {
+  match Platform.args () with
+  | [day, path, ..._] ->
+    let input =
+      try File.read_text path with
+      | File.ReadError message -> App.fail message
+    run day input
+  | _ -> App.fail "usage: flick run -- <day> <input-file>"
+}

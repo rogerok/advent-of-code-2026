@@ -1,0 +1,163 @@
+/// Day 6: the light in the middle of the tangled lighting grid.
+module Aoc.Day06 exposing (part1, part2, locate)
+
+import EqHash
+import HashMap
+import List
+import Option
+import String
+
+type alias Graph = HashMap.HashMap EqHash.Canonical Int (List Int)
+
+add : Int -> Int -> Graph -> Graph
+let add node neighbor graph =
+  let old = Option.with_default [] (HashMap.get node graph)
+  HashMap.insert node ([neighbor] ++ old) graph
+
+/// Builds the undirected graph of the manual.
+parse : String -> Graph
+let parse text =
+  String.lines (String.trim text)
+  |> List.flat_map (fun line ->
+    match String.split "-" line with
+    | [left, right] ->
+      let start = Option.with_default 0 (Int.parse (String.trim left))
+      String.split "," right
+      |> List.map (fun part -> (start, Option.with_default 0 (Int.parse (String.trim part))))
+    | _ -> []
+  )
+  |> List.fold_left (fun graph (left, right) -> add right left (add left right graph)) HashMap.empty
+  |> HashMap.map (fun neighbors _ -> List.dedupe neighbors)
+
+/// The lights with two wires are the corners.
+corners : Graph -> List Int
+let corners graph =
+  HashMap.to_list graph
+  |> List.filter (fun (_, neighbors) -> List.length neighbors == 2)
+  |> List.map (fun (node, _) -> node)
+
+/// The distance from one light to every other light.
+distances : Graph -> Int -> HashMap.HashMap EqHash.Canonical Int Int
+let distances graph source =
+  expand :
+    List Int ->
+    Int ->
+    HashMap.HashMap EqHash.Canonical Int Int ->
+    HashMap.HashMap EqHash.Canonical Int Int
+  let rec expand frontier distance known =
+    if List.is_empty frontier then
+      known
+    else
+      let known_next = List.fold_left (HashMap.insert _2 distance _1) known frontier
+      let next =
+        List.flat_map (fun node -> Option.with_default [] (HashMap.get node graph)) frontier
+        |> List.filter (fun node -> not (HashMap.has node known_next))
+        |> List.dedupe
+      expand next (distance + 1) known_next
+  expand [source] 0 HashMap.empty
+
+type alias Point = (Int, Int)
+
+type alias Frame = {
+  side : Int
+  from_a : HashMap.HashMap EqHash.Canonical Int Int
+  from_b : HashMap.HashMap EqHash.Canonical Int Int
+}
+
+/// One corner and its neighbour along an edge, with the distances from both.
+frame : Graph -> Option Frame
+let frame graph =
+  let corner_list = corners graph
+  match List.head corner_list with
+  | Some corner ->
+    let from_a = distances graph corner
+    let sides =
+      HashMap.to_list from_a
+      |> List.filter_map (fun (node, distance) ->
+        if List.contains node corner_list && distance > 0 then Some distance else None
+      )
+    let side = Option.with_default 0 (List.minimum sides)
+    let neighbour =
+      HashMap.to_list from_a
+      |> List.find (fun (node, distance) -> List.contains node corner_list && distance == side)
+      |> Option.map (fun (node, _) -> node)
+    match neighbour with
+    | Some other -> Some { side = side; from_a = from_a; from_b = distances graph other }
+    | None -> None
+  | None -> None
+
+/// The light at the middle of the grid.
+part1 : String -> Int
+let part1 text =
+  match frame (parse text) with
+  | Some grid ->
+    HashMap.to_list grid.from_a
+    |> List.find (fun (node, distance) ->
+      distance == grid.side && Option.with_default 0 (HashMap.get node grid.from_b) == grid.side
+    )
+    |> Option.map (fun (node, _) -> node)
+    |> Option.with_default 0
+  | None -> 0
+
+/// The grid coordinates of one light in the orientation chosen for the frame.
+coordinates : Frame -> Int -> Point
+let coordinates grid node =
+  let from_a = Option.with_default 0 (HashMap.get node grid.from_a)
+  let from_b = Option.with_default 0 (HashMap.get node grid.from_b)
+  let row = (from_a - from_b + grid.side) / 2
+  (row, from_a - row)
+
+type alias Triangle = { one : Point; two : Point; three : Point }
+
+orient_point : Int -> Point -> Point
+let orient_point choice (row, column) =
+  match choice with
+  | 0 -> (row, column)
+  | 1 -> (row, -column)
+  | 2 -> (-row, column)
+  | 3 -> (-row, -column)
+  | 4 -> (column, row)
+  | 5 -> (column, -row)
+  | 6 -> (-column, row)
+  | 7 -> (-column, -row)
+  | _ -> (row, column)
+
+/// Moves `point` by the same rotation, reflection and translation as `anchor`.
+shift : Int -> Point -> Point -> Point -> Point
+let shift choice anchor given point =
+  let (anchor_row, anchor_column) = orient_point choice anchor
+  let (point_row, point_column) = orient_point choice point
+  let (given_row, given_column) = given
+  (point_row + given_row - anchor_row, point_column + given_column - anchor_column)
+
+/// The orientation that places the three canonical points at the given ones.
+orientation : Triangle -> Triangle -> Option Int
+let orientation canonical given =
+  List.range 0 8
+  |> List.find (fun choice ->
+    shift choice canonical.one given.one canonical.two == given.two
+      && shift choice canonical.one given.one canonical.three == given.three
+  )
+
+/// Where `target` lands when three known lights are placed at the given points.
+locate : String -> Triangle -> Int -> Option Point
+let locate text given target =
+  match frame (parse text) with
+  | Some grid ->
+    let canonical = {
+      one = coordinates grid 1
+      two = coordinates grid 2
+      three = coordinates grid 3
+    }
+    match orientation canonical given with
+    | Some choice -> Some (shift choice canonical.one given.one (coordinates grid target))
+    | None -> None
+  | None -> None
+
+/// The coordinates of light 2026 once lights 1, 2 and 3 are placed.
+part2 : String -> String
+let part2 text =
+  let given = { one = (47, 30); two = (29, 59); three = (56, 35) }
+  match locate text given 2026 with
+  | Some (x, y) -> "\{x},\{y}"
+  | None -> "0,0"

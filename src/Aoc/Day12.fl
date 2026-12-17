@@ -1,0 +1,258 @@
+/// Day 12: the shortest path through the recursively expanded workshop.
+module Aoc.Day12 exposing (part1)
+
+import BigInt
+import EqHash
+import HashMap
+import List
+import Option
+import PriorityQueue
+import String
+
+type alias Room = {
+  name : String
+  size : Int
+  template : List String
+  mundane : List String
+}
+
+type alias Matrix = List BigInt
+
+type alias LevelMap = HashMap.HashMap EqHash.Canonical String Matrix
+
+type alias BlockGraph = { size : Int; cells : List Matrix }
+
+infinity : BigInt
+let infinity = 10n ** 60n
+
+unreachable_matrix : Matrix
+let unreachable_matrix =
+  List.range 0 16
+  |> List.map (if _1 / 4 == _1 % 4 then 0n else infinity)
+
+header_name : String -> String
+let header_name header = Option.with_default "" (List.get 1 (String.split "\"" header))
+
+parse_rooms : List String -> List Room
+let rec parse_rooms lines =
+  match lines with
+  | [] -> []
+  | [header, ...rest] ->
+    let name = header_name (String.trim header)
+    let size = String.length (Option.with_default "" (List.head rest))
+    let template = List.take size rest
+    let mundane = List.take size (List.drop size rest)
+    let remaining = List.drop (2 * size) rest
+    [{ name = name; size = size; template = template; mundane = mundane }] ++ parse_rooms remaining
+
+cell : String -> Int -> String
+let cell flat index = Option.with_default "#" (String.at index flat)
+
+neighbors : Int -> Int -> Int -> List Int
+let neighbors index width height =
+  let row = index / width
+  let column = index % width
+  List.filter_map
+    (fun direction ->
+      match direction with
+      | 0 -> if row > 0 then Some (index - width) else None
+      | 1 -> if column < width - 1 then Some (index + 1) else None
+      | 2 -> if row < height - 1 then Some (index + width) else None
+      | _ -> if column > 0 then Some (index - 1) else None
+    )
+    (List.range 0 4)
+
+bfs : String -> Int -> Int -> Int -> HashMap.HashMap EqHash.Canonical Int Int
+let bfs flat width height start =
+  visit :
+    List Int ->
+    Int ->
+    HashMap.HashMap EqHash.Canonical Int Int ->
+    HashMap.HashMap EqHash.Canonical Int Int
+  let rec visit frontier distance table =
+    if List.is_empty frontier then
+      table
+    else
+      let table_next = List.fold_left (HashMap.insert _2 distance _1) table frontier
+      let next =
+        List.flat_map (neighbors _ width height) frontier
+        |> List.filter (fun index -> cell flat index != "#" && not (HashMap.has index table_next))
+        |> List.dedupe
+      visit next (distance + 1) table_next
+  visit [start] 0 HashMap.empty
+
+big : Int -> BigInt
+let big value = Option.with_default 0n (BigInt.from_number (Int.to_float value))
+
+door_cells : Int -> List Int
+let door_cells size =
+  let middle = size / 2
+  [middle, (size - 1) * size + middle, middle * size, middle * size + (size - 1)]
+
+mundane_matrix : Room -> Matrix
+let mundane_matrix room =
+  let flat = String.join "" room.mundane
+  let doors = door_cells room.size
+  let maps = List.map (bfs flat room.size room.size) doors
+  List.range 0 16
+  |> List.map (fun index ->
+    let source = index / 4
+    let target = index % 4
+    match (List.get source maps, List.get target doors) with
+    | (Some distances, Some target_cell) ->
+      match HashMap.get target_cell distances with
+      | Some distance -> big distance
+      | None -> infinity
+    | _ -> infinity
+  )
+
+cell_matrices : Room -> LevelMap -> List Matrix
+let cell_matrices room previous =
+  room.template
+  |> List.flat_map String.chars
+  |> List.map (fun name -> Option.with_default unreachable_matrix (HashMap.get name previous))
+
+door_nodes : Int -> List Int
+let door_nodes size =
+  let middle = size / 2
+  [
+    middle * 4,
+    ((size - 1) * size + middle) * 4 + 1,
+    (middle * size) * 4 + 2,
+    (middle * size + (size - 1)) * 4 + 3,
+  ]
+
+internal_neighbors : Int -> Int -> List Matrix -> List (Int, BigInt)
+let internal_neighbors cell_index door cells =
+  match List.get cell_index cells with
+  | Some matrix ->
+    List.range 0 4
+    |> List.filter_map (fun other ->
+      if other == door then
+        None
+      else
+        let weight = Option.with_default infinity (List.get (door * 4 + other) matrix)
+        if weight < infinity then Some (cell_index * 4 + other, weight) else None
+    )
+  | None -> []
+
+outward_neighbors : Int -> Int -> Int -> List (Int, BigInt)
+let outward_neighbors size cell_index door =
+  let row = cell_index / size
+  let column = cell_index % size
+  match door with
+  | 0 -> if row > 0 then [((cell_index - size) * 4 + 1, 1n)] else []
+  | 1 -> if row < size - 1 then [((cell_index + size) * 4, 1n)] else []
+  | 2 -> if column > 0 then [((cell_index - 1) * 4 + 3, 1n)] else []
+  | _ -> if column < size - 1 then [((cell_index + 1) * 4 + 2, 1n)] else []
+
+neighbors_in_block : BlockGraph -> Int -> List (Int, BigInt)
+let neighbors_in_block graph node =
+  let cell_index = node / 4
+  internal_neighbors cell_index (node % 4) graph.cells
+    ++ outward_neighbors graph.size cell_index (node % 4)
+
+relax :
+  BigInt ->
+  (PriorityQueue.PriorityQueue BigInt Int, HashMap.HashMap EqHash.Canonical Int BigInt) ->
+  (Int, BigInt) ->
+  (PriorityQueue.PriorityQueue BigInt Int, HashMap.HashMap EqHash.Canonical Int BigInt)
+let relax distance (queue, distances) (neighbour, weight) =
+  let candidate = distance + weight
+  match HashMap.get neighbour distances with
+  | Some known ->
+    if candidate < known then
+      (PriorityQueue.push candidate neighbour queue, HashMap.insert neighbour candidate distances)
+    else
+      (queue, distances)
+  | None -> (
+    PriorityQueue.push candidate neighbour queue,
+    HashMap.insert neighbour candidate distances,
+  )
+
+dijkstra : BlockGraph -> Int -> List Int -> HashMap.HashMap EqHash.Canonical Int BigInt
+let dijkstra graph source targets =
+  step :
+    PriorityQueue.PriorityQueue BigInt Int ->
+    HashMap.HashMap EqHash.Canonical Int BigInt ->
+    List Int ->
+    HashMap.HashMap EqHash.Canonical Int BigInt
+  let rec step queue distances remaining =
+    match PriorityQueue.pop queue with
+    | None -> distances
+    | Some ((distance, node), rest) ->
+      match HashMap.get node distances with
+      | Some current ->
+        if current != distance then
+          step rest distances remaining
+        else
+          let remaining_next = List.filter (!= node) remaining
+          if List.is_empty remaining_next then
+            distances
+          else
+            let (queue_next, distances_next) =
+              List.fold_left (relax distance) (rest, distances) (neighbors_in_block graph node)
+            step queue_next distances_next remaining_next
+      | None -> step rest distances remaining
+  step
+    (PriorityQueue.push 0n source PriorityQueue.empty)
+    (HashMap.insert source 0n HashMap.empty)
+    targets
+
+set_entry : Int -> Int -> BigInt -> Matrix -> Matrix
+let set_entry source target value matrix = List.set (source * 4 + target) value matrix
+
+block_matrix : Room -> LevelMap -> Matrix
+let block_matrix room previous =
+  let graph = { size = room.size; cells = cell_matrices room previous }
+  let doors = door_nodes room.size
+  List.range 0 3
+  |> List.fold_left
+    (fun matrix source_index ->
+      match List.get source_index doors with
+      | None -> matrix
+      | Some source_node ->
+        let targets =
+          List.range (source_index + 1) 4
+          |> List.filter_map (fun target_index ->
+            Option.map (target_index, _) (List.get target_index doors)
+          )
+        let distances = dijkstra graph source_node (List.map (fun (_, node) -> node) targets)
+        List.fold_left
+          (fun matrix (target_index, target_node) ->
+            match HashMap.get target_node distances with
+            | Some distance ->
+              let updated = set_entry source_index target_index distance matrix
+              set_entry target_index source_index distance updated
+            | None -> matrix
+          )
+          matrix
+          targets
+    )
+    unreachable_matrix
+
+next_level : List Room -> LevelMap -> LevelMap
+let next_level rooms previous =
+  List.fold_left
+    (fun map room -> HashMap.insert room.name (block_matrix room previous) map)
+    HashMap.empty
+    rooms
+
+initial_level : List Room -> LevelMap
+let initial_level =
+  List.fold_left (fun map room -> HashMap.insert room.name (mundane_matrix room) map) HashMap.empty
+
+/// The fewest steps from the left centre door to the right centre door of T.
+part1 : String -> String
+let part1 text =
+  let rooms =
+    String.lines (String.trim text)
+    |> List.map String.trim
+    |> List.filter (!= "")
+    |> parse_rooms
+  let final =
+    List.range 0 9
+    |> List.fold_left (fun level _ -> next_level rooms level) (initial_level rooms)
+  match HashMap.get "T" final with
+  | Some matrix -> Option.with_default infinity (List.get 11 matrix) |> BigInt.to_string
+  | None -> "0"

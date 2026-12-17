@@ -1,0 +1,372 @@
+/// Day 7: the coordinates of the SHOVEL from the location instructions.
+module Aoc.Day07 exposing (part1, part2)
+
+import EqHash
+import Float
+import HashMap
+import List
+import Option
+import String
+
+type alias Point = (Float, Float)
+
+type alias Known = HashMap.HashMap EqHash.Canonical String Point
+
+type Constraint = Difference String Point String | Midpoint String String String
+
+coordinate : String -> Float
+let coordinate text =
+  match Int.parse text with
+  | Some number -> Int.to_float number
+  | None -> 0.0
+
+point : String -> Point
+let point text =
+  match String.split "," text with
+  | [left, right] -> (coordinate left, coordinate right)
+  | _ -> (0.0, 0.0)
+
+/// Everything the instructions state.
+parse : String -> (Known, List Constraint)
+let parse text =
+  List.fold_left
+    (fun (known, constraints) line ->
+      match String.split " " line with
+      | [name, _, "at", location] -> (HashMap.insert name (point location) known, constraints)
+      | [name, _, delta, "from", source] -> (
+        known,
+        [Difference name (point delta) source] ++ constraints,
+      )
+      | [name, _, "between", left, "and", right] -> (
+        known,
+        [Midpoint name left right] ++ constraints,
+      )
+      | _ -> (known, constraints)
+    )
+    (HashMap.empty, [])
+    (String.lines (String.trim text))
+
+/// Adds whatever this one relation determines.
+apply : Constraint -> Known -> Known
+let apply constraint known =
+  match constraint with
+  | Difference target (dx, dy) source ->
+    match (HashMap.get source known, HashMap.get target known) with
+    | (Some (x, y), None) -> HashMap.insert target (x + dx, y + dy) known
+    | (None, Some (x, y)) -> HashMap.insert source (x - dx, y - dy) known
+    | _ -> known
+  | Midpoint middle left right ->
+    match (HashMap.get left known, HashMap.get right known, HashMap.get middle known) with
+    | (Some (lx, ly), Some (rx, ry), None) ->
+      HashMap.insert middle ((lx + rx) / 2.0, (ly + ry) / 2.0) known
+    | (Some (lx, ly), None, Some (mx, my)) ->
+      HashMap.insert right (mx * 2.0 - lx, my * 2.0 - ly) known
+    | (None, Some (rx, ry), Some (mx, my)) ->
+      HashMap.insert left (mx * 2.0 - rx, my * 2.0 - ry) known
+    | _ -> known
+
+/// Applies every relation until none adds a new location.
+solve : List Constraint -> Known -> Known
+let rec solve constraints known =
+  let next = List.fold_left (apply _2 _1) known constraints
+  if HashMap.size next == HashMap.size known then known else solve constraints next
+
+format_number : Float -> String
+let format_number value =
+  let rounded = Float.round value
+  if Float.abs (rounded - value) < 0.00001 then
+    match Int.from_float rounded with
+    | Some whole -> "\{whole}"
+    | None -> "\{value}"
+  else
+    "\{value}"
+
+format : Point -> String
+let format (x, y) = "\{format_number x},\{format_number y}"
+
+/// The coordinates of the SHOVEL.
+part1 : String -> String
+let part1 text =
+  let (known, constraints) = parse text
+  HashMap.get "SHOVEL" (solve constraints known)
+  |> Option.with_default (0.0, 0.0)
+  |> format
+
+type alias Group = { root : String; offset : Point }
+
+type alias Groups = HashMap.HashMap EqHash.Canonical String Group
+
+type alias DiffGraph = HashMap.HashMap EqHash.Canonical String (List (String, Point))
+
+/// Every place the instructions mention.
+all_names : Known -> List Constraint -> List String
+let all_names known constraints =
+  let from_constraints =
+    List.flat_map
+      (fun constraint ->
+        match constraint with
+        | Difference target _ source -> [source, target]
+        | Midpoint middle left right -> [left, right, middle]
+      )
+      constraints
+  let from_anchors = HashMap.to_list known |> List.map (fun (name, _) -> name)
+  List.dedupe (from_anchors ++ from_constraints)
+
+add_link : String -> String -> Point -> DiffGraph -> DiffGraph
+let add_link source target delta graph =
+  let old = Option.with_default [] (HashMap.get source graph)
+  HashMap.insert source ([(target, delta)] ++ old) graph
+
+/// The graph of differences between locations.
+difference_graph : List Constraint -> DiffGraph
+let difference_graph constraints =
+  List.fold_left
+    (fun graph constraint ->
+      match constraint with
+      | Difference target delta source ->
+        let (dx, dy) = delta
+        graph
+        |> add_link source target (dx, dy)
+        |> add_link target source (-dx, -dy)
+      | Midpoint _ _ _ -> graph
+    )
+    HashMap.empty
+    constraints
+
+visit : String -> DiffGraph -> List (String, Point) -> Groups -> Groups
+let rec visit root graph queue groups =
+  match queue with
+  | [] -> groups
+  | [(node, offset), ...rest] ->
+    if HashMap.has node groups then
+      visit root graph rest groups
+    else
+      let groups_next = HashMap.insert node { root = root; offset = offset } groups
+      let neighbors = Option.with_default [] (HashMap.get node graph)
+      let additions =
+        List.map
+          (fun (next, delta) ->
+            let (offset_x, offset_y) = offset
+            let (delta_x, delta_y) = delta
+            (next, (offset_x + delta_x, offset_y + delta_y))
+          )
+          neighbors
+      visit root graph (rest ++ additions) groups_next
+
+/// Groups locations connected by known differences, with their offsets.
+group_map : List String -> DiffGraph -> Groups
+let group_map names graph =
+  build : List String -> Groups -> Groups
+  let rec build remaining groups =
+    match remaining with
+    | [] -> groups
+    | [name, ...rest] ->
+      if HashMap.has name groups then
+        build rest groups
+      else
+        build rest (visit name graph [(name, (0.0, 0.0))] groups)
+  build names HashMap.empty
+
+/// The positions of the group roots that contain a known location.
+root_positions : Known -> Groups -> HashMap.HashMap EqHash.Canonical String Point
+let root_positions known groups =
+  List.fold_left
+    (fun positions (node, position) ->
+      match HashMap.get node groups with
+      | Some group ->
+        if HashMap.has group.root positions then
+          positions
+        else
+          let (position_x, position_y) = position
+          let (offset_x, offset_y) = group.offset
+          HashMap.insert group.root (position_x - offset_x, position_y - offset_y) positions
+      | None -> positions
+    )
+    HashMap.empty
+    (HashMap.to_list known)
+
+roots : Groups -> List String
+let roots groups =
+  HashMap.to_list groups
+  |> List.map (fun (_, group) -> group.root)
+  |> List.dedupe
+
+indexes : List String -> HashMap.HashMap EqHash.Canonical String Int
+let indexes names =
+  let (_, map) =
+    List.fold_left
+      (fun (index, map) name -> (index + 1, HashMap.insert name index map))
+      (0, HashMap.empty)
+      names
+  map
+
+membership : Groups -> String -> (String, Point)
+let membership groups node =
+  match HashMap.get node groups with
+  | Some group -> (group.root, group.offset)
+  | None -> (node, (0.0, 0.0))
+
+/// The linear equations of the remaining midpoint relations.
+matrix :
+  List Constraint ->
+  Groups ->
+  HashMap.HashMap EqHash.Canonical String Point ->
+  List String ->
+  List (List Float)
+let matrix constraints groups known_roots unknown =
+  let columns = List.length unknown
+  let index_of = indexes unknown
+  let blank = List.repeat columns 0.0
+  let add_term (row, rhs) (root, coefficient) =
+    match HashMap.get root known_roots with
+    | Some position ->
+      let (position_x, position_y) = position
+      let (rhs_x, rhs_y) = rhs
+      (row, (rhs_x - coefficient * position_x, rhs_y - coefficient * position_y))
+    | None ->
+      match HashMap.get root index_of with
+      | Some index ->
+        let old = Option.with_default 0.0 (List.get index row)
+        (List.set index (old + coefficient) row, rhs)
+      | None -> (row, rhs)
+  List.filter_map
+    (fun constraint ->
+      match constraint with
+      | Difference _ _ _ -> None
+      | Midpoint middle left right ->
+        let (root_middle, offset_middle) = membership groups middle
+        let (root_left, offset_left) = membership groups left
+        let (root_right, offset_right) = membership groups right
+        let (middle_x, middle_y) = offset_middle
+        let (left_x, left_y) = offset_left
+        let (right_x, right_y) = offset_right
+        let initial = (left_x + right_x - 2.0 * middle_x, left_y + right_y - 2.0 * middle_y)
+        let (row, rhs) =
+          List.fold_left add_term (blank, initial) [
+            (root_middle, 2.0),
+            (root_left, -1.0),
+            (root_right, -1.0),
+          ]
+        if List.any (!= 0.0) (List.take columns row) then
+          let (rhs_x, rhs_y) = rhs
+          Some (row ++ [rhs_x, rhs_y])
+        else
+          None
+    )
+    constraints
+
+swap : Int -> Int -> List a -> List a
+let swap left right items =
+  match (List.get left items, List.get right items) with
+  | (Some first, Some second) -> items |> List.set left second |> List.set right first
+  | _ -> items
+
+pivot : Int -> Int -> List (List Float) -> Option Int
+let pivot start column rows =
+  List.range start (List.length rows)
+  |> List.fold_left
+    (fun best index ->
+      match List.get index rows with
+      | Some row ->
+        let value = Float.abs (Option.with_default 0.0 (List.get column row))
+        match best with
+        | None -> if value > 0.000000001 then Some index else None
+        | Some chosen ->
+          let chosen_row = Option.with_default [] (List.get chosen rows)
+          let chosen_value = Float.abs (Option.with_default 0.0 (List.get column chosen_row))
+          if value > chosen_value then Some index else best
+      | None -> best
+    )
+    None
+
+reduce_row : Int -> Int -> Float -> List Float -> List Float -> List Float
+let reduce_row index pivot_index coefficient pivot_row row =
+  if index <= pivot_index then
+    row
+  else if coefficient == 0.0 then
+    row
+  else
+    List.zip_with pivot_row (fun current base -> current - coefficient * base) row
+
+eliminate : Int -> Int -> Int -> List (List Float) -> List Int -> (List (List Float), List Int)
+let rec eliminate columns row_index column rows pivots =
+  if column >= columns || row_index >= List.length rows then
+    (rows, pivots)
+  else
+    match pivot row_index column rows with
+    | None -> eliminate columns row_index (column + 1) rows pivots
+    | Some found ->
+      let rows_swapped = swap row_index found rows
+      match List.get row_index rows_swapped with
+      | None -> (rows_swapped, pivots)
+      | Some pivot_row ->
+        let factor = Option.with_default 0.0 (List.get column pivot_row)
+        let normalized = List.map (/ factor) pivot_row
+        let rows_normalized = List.set row_index normalized rows_swapped
+        let rows_eliminated =
+          List.map_indexed
+            (fun index row ->
+              reduce_row
+                index
+                row_index
+                (Option.with_default 0.0 (List.get column row))
+                normalized
+                row
+            )
+            rows_normalized
+        eliminate columns (row_index + 1) (column + 1) rows_eliminated (pivots ++ [column])
+
+back_substitute : Int -> List (List Float) -> List Int -> List Point
+let back_substitute columns rows pivots =
+  resolve : Int -> List Point -> List Point
+  let rec resolve index values =
+    if index < 0 then
+      values
+    else
+      match (List.get index rows, List.get index pivots) with
+      | (Some row, Some column) ->
+        let (sum_x, sum_y) =
+          List.range (column + 1) columns
+          |> List.fold_left
+            (fun (sum_x, sum_y) other ->
+              let coefficient = Option.with_default 0.0 (List.get other row)
+              let (value_x, value_y) = Option.with_default (0.0, 0.0) (List.get other values)
+              (sum_x + coefficient * value_x, sum_y + coefficient * value_y)
+            )
+            (0.0, 0.0)
+        let rhs_x = Option.with_default 0.0 (List.get columns row)
+        let rhs_y = Option.with_default 0.0 (List.get (columns + 1) row)
+        resolve (index - 1) (List.set column (rhs_x - sum_x, rhs_y - sum_y) values)
+      | _ -> resolve (index - 1) values
+  resolve (List.length pivots - 1) (List.repeat columns (0.0, 0.0))
+
+/// Solves the linear system for the coordinates of every group.
+solve_groups : Int -> List (List Float) -> List Point
+let solve_groups columns rows =
+  let (echelon, pivots) = eliminate columns 0 0 rows []
+  back_substitute columns echelon pivots
+
+/// The coordinates of the location X.
+part2 : String -> String
+let part2 text =
+  let (known, constraints) = parse text
+  let determined = solve constraints known
+  let graph = difference_graph constraints
+  let groups = group_map (all_names known constraints) graph
+  let known_roots = root_positions determined groups
+  let unknown = roots groups |> List.filter (fun root -> not (HashMap.has root known_roots))
+  let rows = matrix constraints groups known_roots unknown
+  let values = solve_groups (List.length unknown) rows
+  let (root, offset) = membership groups "X"
+  let root_position =
+    match HashMap.get root known_roots with
+    | Some position -> Some position
+    | None ->
+      match HashMap.get root (indexes unknown) with
+      | Some index -> List.get index values
+      | None -> None
+  match root_position with
+  | Some (x, y) ->
+    let (offset_x, offset_y) = offset
+    format (x + offset_x, y + offset_y)
+  | None -> "0,0"

@@ -1,0 +1,16 @@
+module Aoc.Day06Test
+
+import Aoc.Day06 exposing (part1, locate)
+import Test exposing (expect, to)
+
+let sample = "7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3\n"
+
+suite "day 6" {
+  test "the worked example has six in the middle" {
+    expect (part1 sample) |> to.equal 6
+  }
+  test "light seven lands at 12,22 in the example" {
+    let given = { one = (11, 20); two = (10, 22); three = (12, 20) }
+    expect (locate sample given 7) |> to.equal (Some (12, 22))
+  }
+}

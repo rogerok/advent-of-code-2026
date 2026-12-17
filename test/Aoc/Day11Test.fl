@@ -1,0 +1,37 @@
+module Aoc.Day11Test
+
+import Aoc.Day11 exposing (part1, part2)
+import Test exposing (expect, to)
+
+let example = """
+acc = acc + 48 if acc < 460
+acc = 1538 - acc
+acc = 2109 - acc if acc > 1055
+acc = acc + 513
+acc = acc + -8 if acc > 1554
+acc = 3937 - acc
+acc = 4773 - acc if acc > 2385
+acc = acc + 1 if acc > 2380
+acc = 4765 - acc if acc < 2382
+acc = acc + -1 if acc < 2384
+acc = 4769 - acc if acc < 2385
+acc = acc + -359
+"""
+
+suite "day 11" {
+  test "the worked example reports 3545" {
+    expect (part1 example) |> to.equal "3545"
+  }
+  test "a single addition" {
+    expect (part1 "acc = acc + 5\n") |> to.equal "2031"
+  }
+  test "a subtraction flips the accumulator" {
+    expect (part1 "acc = 5000 - acc\n") |> to.equal "2974"
+  }
+  test "a false condition does nothing" {
+    expect (part1 "acc = acc + 100 if acc < 100\n") |> to.equal "2026"
+  }
+  test "the worked example has forty preimages" {
+    expect (part2 example) |> to.equal "40"
+  }
+}

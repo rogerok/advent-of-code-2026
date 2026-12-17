@@ -1,0 +1,64 @@
+/// Day 2: how far the waypoint robot travels.
+module Aoc.Day02 exposing (part1, part2)
+
+import List
+import Option
+import String
+
+step : (Int, Int) -> String -> (Int, Int)
+let step (position, total) color =
+  let target = Option.with_default 0 (String.index_of color "roygbv")
+  let delta = (target - position % 6 + 6) % 6
+  let moved = if delta == 0 then 6 else delta
+  (position + moved, total + moved)
+
+/// The total distance the robot travels.
+part1 : String -> Int
+let part1 program =
+  let (_, total) = List.fold_left step (0, 0) (String.chars (String.trim program))
+  total
+
+/// How many instructions of each color the program has.
+counts : String -> List Int
+let counts program =
+  List.fold_left
+    (fun counts color ->
+      let index = Option.with_default 0 (String.index_of color "roygbv")
+      let current = Option.with_default 0 (List.get index counts)
+      List.set index (current + 1) counts
+    )
+    (List.repeat 6 0)
+    (String.chars (String.trim program))
+
+/// The largest distance up to `limit` whose color is still available.
+pick : Int -> Int -> List Int -> Int
+let rec pick limit current counts =
+  if limit == 0 then
+    0
+  else
+    let target = (current + limit) % 6
+    match List.get target counts with
+    | Some count -> if count > 0 then limit else pick (limit - 1) current counts
+    | None -> pick (limit - 1) current counts
+
+/// Travels as far as the remaining instructions allow.
+travel : Int -> List Int -> Int -> Int -> Int
+let rec travel remaining counts position total =
+  if remaining == 0 then
+    total
+  else
+    let current = position % 6
+    let distance = pick 6 current counts
+    let target = (current + distance) % 6
+    let count = Option.with_default 0 (List.get target counts)
+    travel
+      (remaining - 1)
+      (List.set target (count - 1) counts)
+      (position + distance)
+      (total + distance)
+
+/// The total distance of the furthest rearrangement of the program.
+part2 : String -> Int
+let part2 program =
+  let text = String.trim program
+  travel (String.length text) (counts text) 0 0

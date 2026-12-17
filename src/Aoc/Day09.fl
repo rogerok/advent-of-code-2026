@@ -1,0 +1,305 @@
+/// Day 9: deducing damaged traces on the mainboard.
+module Aoc.Day09 exposing (part1, part2)
+
+import BigInt
+import EqHash
+import HashMap
+import List
+import Option
+import String
+
+/// The tile types a cell can be: one bit per shape.
+tile_mask : String -> Int
+let tile_mask cell =
+  match cell with
+  | "|" -> 1
+  | "-" -> 2
+  | "F" -> 4
+  | "7" -> 8
+  | "L" -> 16
+  | "J" -> 32
+  | "." -> 63
+  | "#" -> -1
+  | _ -> 0
+
+/// The tile types that connect in a direction, with N=0, E=1, S=2, W=3.
+connect_mask : Int -> Int
+let connect_mask direction =
+  match direction with
+  | 0 -> 49
+  | 1 -> 22
+  | 2 -> 13
+  | _ -> 42
+
+offset : Int -> (Int, Int)
+let offset direction =
+  match direction with
+  | 0 -> (-1, 0)
+  | 1 -> (0, 1)
+  | 2 -> (1, 0)
+  | _ -> (0, -1)
+
+neighbor : List (List Int) -> Int -> Int -> Int -> Option Int
+let neighbor grid row column direction =
+  let (dr, dc) = offset direction
+  match List.get (row + dr) grid with
+  | Some cells -> List.get (column + dc) cells
+  | None -> None
+
+/// Removes the shapes that cannot agree with the neighbour in this direction.
+restrict : List (List Int) -> Int -> Int -> Int -> Int -> Int
+let restrict grid row column direction domain =
+  let must_connect = connect_mask direction
+  match neighbor grid row column direction with
+  | None -> Int.bit_and domain (63 - must_connect)
+  | Some other ->
+    if other < 0 then
+      Int.bit_and domain (63 - must_connect)
+    else
+      let opposite = connect_mask ((direction + 2) % 4)
+      let can_connect = Int.bit_and other opposite != 0
+      let can_skip = Int.bit_and other (63 - opposite) != 0
+      if not can_connect then
+        Int.bit_and domain (63 - must_connect)
+      else if can_skip then
+        domain
+      else
+        Int.bit_and domain must_connect
+
+filter_domain : List (List Int) -> Int -> Int -> Int -> Int
+let filter_domain grid row column domain =
+  if domain < 0 then
+    -1
+  else
+    List.range 0 4
+    |> List.fold_left (if _1 < 0 then _1 else restrict grid row column _2 _1) domain
+
+/// One synchronous pass over every tile.
+pass : List (List Int) -> List (List Int)
+let pass grid =
+  List.map_indexed (fun row cells -> List.map_indexed (filter_domain grid row) cells) grid
+
+/// Shrinks the domains until no more shapes can be ruled out.
+propagate : List (List Int) -> List (List Int)
+let propagate grid =
+  loop : List (List Int) -> List (List Int)
+  let rec loop current =
+    let next = pass current
+    if next == current then current else loop next
+  loop grid
+
+parse : String -> List (List Int)
+let parse text =
+  String.lines (String.trim text)
+  |> List.filter (!= "")
+  |> List.map (fun line -> String.chars line |> List.map tile_mask)
+
+base_time : Int -> Int
+let base_time domain =
+  match domain with
+  | 1 -> 2
+  | 2 -> 3
+  | 4 -> 5
+  | 8 -> 7
+  | 16 -> 11
+  | 32 -> 13
+  | _ -> 0
+
+big_int : Int -> BigInt
+let big_int value = Option.with_default 0n (BigInt.from_number (Int.to_float value))
+
+/// The print time of every trace whose shape is known.
+print_time : List (List Int) -> String
+let print_time grid =
+  let total =
+    List.map_indexed
+      (fun row cells ->
+        List.map_indexed
+          (fun column domain ->
+            let base = base_time domain
+            if base == 0 then 0n else big_int base * big_int (1 + row + 1000 * column)
+          )
+          cells
+        |> List.fold_left (+) 0n
+      )
+      grid
+    |> List.fold_left (+) 0n
+  BigInt.to_string total
+
+/// The print time of every trace the local rules determine.
+part1 : String -> String
+let part1 text = print_time (propagate (parse text))
+
+type alias Components = {
+  ids : HashMap.HashMap EqHash.Canonical Int Int
+  sizes : List Int
+}
+
+type alias LoopBoard = {
+  flat : List Int
+  width : Int
+  height : Int
+  total : Int
+  components : Components
+}
+
+tile_dirs : Int -> Int
+let tile_dirs index =
+  match index with
+  | 0 -> 5
+  | 1 -> 10
+  | 2 -> 6
+  | 3 -> 12
+  | 4 -> 3
+  | _ -> 9
+
+/// The directions every tile in the domain connects in.
+common_directions : Int -> Int
+let common_directions domain =
+  List.fold_left
+    (fun common index ->
+      if Int.bit_and domain (Int.shift_left 1 index) == 0 then
+        common
+      else
+        Int.bit_and common (tile_dirs index)
+    )
+    15
+    (List.range 0 6)
+
+multiple : Int -> Bool
+let multiple domain = domain > 0 && Int.bit_and domain (domain - 1) != 0
+
+neighbor_id : Int -> Int -> Int -> Int -> Option Int
+let neighbor_id index width height direction =
+  let row = index / width
+  let column = index % width
+  match direction with
+  | 0 -> if row > 0 then Some (index - width) else None
+  | 1 -> if column < width - 1 then Some (index + 1) else None
+  | 2 -> if row < height - 1 then Some (index + width) else None
+  | _ -> if column > 0 then Some (index - 1) else None
+
+/// The connected components of the edges every remaining shape forces.
+components : List Int -> Int -> Int -> Components
+let components flat width height =
+  let total = width * height
+  fill :
+    Int ->
+    List Int ->
+    HashMap.HashMap EqHash.Canonical Int Int ->
+    Int ->
+    (HashMap.HashMap EqHash.Canonical Int Int, Int)
+  let rec fill root queue ids count =
+    match queue with
+    | [] -> (ids, count)
+    | [node, ...rest] ->
+      if HashMap.has node ids then
+        fill root rest ids count
+      else
+        let domain = Option.with_default 0 (List.get node flat)
+        let ids_next = HashMap.insert node root ids
+        let directions =
+          List.range 0 4
+          |> List.filter (fun direction ->
+            Int.bit_and (common_directions domain) (Int.shift_left 1 direction) != 0
+          )
+        let neighbors = List.filter_map (neighbor_id node width height) directions
+        fill root (rest ++ neighbors) ids_next (count + 1)
+  scan : Int -> HashMap.HashMap EqHash.Canonical Int Int -> List Int -> Components
+  let rec scan index ids sizes =
+    if index >= total then
+      ({ ids = ids; sizes = sizes })
+    else
+      let domain = Option.with_default 0 (List.get index flat)
+      if domain < 0 || HashMap.has index ids then
+        scan (index + 1) ids sizes
+      else
+        let root = List.length sizes + 1
+        let (ids_next, count) = fill root [index] ids 0
+        scan (index + 1) ids_next (sizes ++ [count])
+  scan 0 HashMap.empty []
+
+component_id : Components -> Int -> Int
+let component_id components index = Option.with_default 0 (HashMap.get index components.ids)
+
+component_size : Components -> Int -> Int
+let component_size components id =
+  if id <= 0 then 0 else Option.with_default 0 (List.get (id - 1) components.sizes)
+
+/// Whether this shape would close a loop before every tile is included.
+candidate_creates_cycle : LoopBoard -> Int -> Int -> Int -> Bool
+let candidate_creates_cycle board index common dirs =
+  let new_dirs = Int.bit_xor dirs common
+  let directions =
+    List.range 0 4
+    |> List.filter (fun direction -> Int.bit_and new_dirs (Int.shift_left 1 direction) != 0)
+  let neighbors = List.filter_map (neighbor_id index board.width board.height) directions
+  let valid =
+    List.filter
+      (fun neighbor ->
+        match List.get neighbor board.flat with
+        | Some domain -> domain >= 0
+        | None -> false
+      )
+      neighbors
+  if List.length valid != List.length directions then
+    true
+  else
+    match valid with
+    | [first] ->
+      let component = component_id board.components index
+      let target = component_id board.components first
+      target == component && component_size board.components component < board.total
+    | [first, second] ->
+      let first_component = component_id board.components first
+      let second_component = component_id board.components second
+      if first_component == second_component then
+        component_size board.components first_component + 1 < board.total
+      else
+        false
+    | _ -> false
+
+filter_loops : List (List Int) -> (List (List Int), Bool)
+let filter_loops domains =
+  let flat = List.concat domains
+  let height = List.length domains
+  let width = Option.with_default 0 (Option.map List.length (List.head domains))
+  let total = width * height
+  let comps = components flat width height
+  let board = { flat = flat; width = width; height = height; total = total; components = comps }
+  let filter_cell row column domain =
+    if not (multiple domain) then
+      domain
+    else
+      let index = row * width + column
+      let common = common_directions domain
+      List.range 0 6
+      |> List.fold_left
+        (fun mask tile_index ->
+          if Int.bit_and domain (Int.shift_left 1 tile_index) == 0 then
+            mask
+          else if candidate_creates_cycle board index common (tile_dirs tile_index) then
+            mask
+          else
+            Int.bit_or mask (Int.shift_left 1 tile_index)
+        )
+        0
+  let filtered =
+    List.map_indexed
+      (fun row cells -> List.map_indexed (fun column domain -> filter_cell row column domain) cells)
+      domains
+  (filtered, filtered != domains)
+
+/// Adds the single-loop condition to the local deductions.
+repair : List (List Int) -> List (List Int)
+let repair domains =
+  loop : List (List Int) -> List (List Int)
+  let rec loop current =
+    let consistent = propagate current
+    let (next, changed) = filter_loops consistent
+    if changed then loop next else consistent
+  loop domains
+
+/// The print time after every damaged trace is repaired into one loop.
+part2 : String -> String
+let part2 text = print_time (repair (parse text))

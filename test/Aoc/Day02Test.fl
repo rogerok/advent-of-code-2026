@@ -1,0 +1,31 @@
+module Aoc.Day02Test
+
+import Aoc.Day02 exposing (part1, part2)
+import Test exposing (expect, to)
+
+suite "day 2" {
+  test "the worked example" {
+    expect (part1 "obbvb") |> to.equal 16
+  }
+  test "a full cycle" {
+    expect (part1 "roygbv") |> to.equal 11
+  }
+  test "backwards through the colors" {
+    expect (part1 "vbgyor") |> to.equal 30
+  }
+  test "six violet stops" {
+    expect (part1 "vvvvvv") |> to.equal 35
+  }
+  test "rearranging rybryb" {
+    expect (part2 "rybryb") |> to.equal 32
+  }
+  test "rearranging vrvbvg" {
+    expect (part2 "vrvbvg") |> to.equal 33
+  }
+  test "rearranging groovyyoyo" {
+    expect (part2 "groovyyoyo") |> to.equal 55
+  }
+  test "rearranging three cycles" {
+    expect (part2 "roygbvroygbvroygbv") |> to.equal 103
+  }
+}

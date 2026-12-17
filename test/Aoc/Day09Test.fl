@@ -1,0 +1,36 @@
+module Aoc.Day09Test
+
+import Aoc.Day09 exposing (part1, part2)
+import Test exposing (expect, to)
+
+let sample = "...#..\n......\nF...F.\nL..7..\n......\n...#..\n"
+let tiny = "F-7\n|#|\nL-J\n"
+let large = """
+..........
+.|.F..|...
+..|....-..
+...L.F-..J
+L...#...-.
+.....-...|
+..7#L..|..
+|.........
+..||..-.-.
+.........."""
+
+suite "day 9" {
+  test "the worked example" {
+    expect (part1 sample) |> to.equal "290521"
+  }
+  test "the tiny board" {
+    expect (part1 tiny) |> to.equal "50104"
+  }
+  test "the larger example" {
+    expect (part1 large) |> to.equal "1853455"
+  }
+  test "the worked example fully repaired" {
+    expect (part2 sample) |> to.equal "662985"
+  }
+  test "the larger example fully repaired" {
+    expect (part2 large) |> to.equal "2663193"
+  }
+}

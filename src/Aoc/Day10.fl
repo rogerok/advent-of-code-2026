@@ -1,0 +1,229 @@
+/// Day 10: moving robots from their paths to the shelters.
+module Aoc.Day10 exposing (part1, part2)
+
+import BigInt
+import EqHash
+import HashMap
+import HashSet
+import PriorityQueue
+import List
+import Option
+import String
+
+cell : String -> Int -> String
+let cell flat index = Option.with_default "#" (String.at index flat)
+
+neighbors : Int -> Int -> Int -> List Int
+let neighbors index width height =
+  let row = index / width
+  let column = index % width
+  List.filter_map
+    (fun direction ->
+      match direction with
+      | 0 -> if row > 0 then Some (index - width) else None
+      | 1 -> if column < width - 1 then Some (index + 1) else None
+      | 2 -> if row < height - 1 then Some (index + width) else None
+      | _ -> if column > 0 then Some (index - 1) else None
+    )
+    (List.range 0 4)
+
+/// The fewest instructions from one robot to any shelter in its region.
+shortest : String -> Int -> Int -> Int -> Int
+let shortest flat width height start =
+  visit : List Int -> Int -> HashSet.HashSet EqHash.Canonical Int -> Int
+  let rec visit frontier distance seen =
+    if List.is_empty frontier then
+      0
+    else if List.any (fun index -> cell flat index == "S") frontier then
+      distance
+    else
+      let next =
+        List.flat_map (neighbors _ width height) frontier
+        |> List.filter (fun index -> not (HashSet.member index seen) && cell flat index != "#")
+        |> List.dedupe
+      let seen_next = List.fold_left (HashSet.insert _2 _1) seen next
+      visit next (distance + 1) seen_next
+  visit [start] 0 (HashSet.insert start HashSet.empty)
+
+robots : String -> List Int
+let robots flat =
+  String.chars flat
+  |> List.map_indexed (if _2 == "@" then Some _1 else None)
+  |> List.filter_map identity
+
+/// The total instructions for one region.
+region_moves : String -> Int
+let region_moves block =
+  let lines = String.lines block
+  let flat = String.join "" lines
+  let width = Option.with_default 0 (Option.map String.length (List.head lines))
+  let height = List.length lines
+  List.fold_left (fun total start -> total + shortest flat width height start) 0 (robots flat)
+
+big : Int -> BigInt
+let big value = Option.with_default 0n (BigInt.from_number (Int.to_float value))
+
+/// The product of every region's minimum instructions.
+part1 : String -> String
+let part1 text =
+  String.split "\n\n" (String.trim text)
+  |> List.filter (!= "")
+  |> List.map region_moves
+  |> List.fold_left (fun product moves -> product * big moves) 1n
+  |> BigInt.to_string
+
+shelters : String -> List Int
+let shelters flat =
+  String.chars flat
+  |> List.map_indexed (if _2 == "S" then Some _1 else None)
+  |> List.filter_map identity
+
+offset : Int -> (Int, Int)
+let offset direction =
+  match direction with
+  | 0 -> (-1, 0)
+  | 1 -> (0, 1)
+  | 2 -> (1, 0)
+  | _ -> (0, -1)
+
+move : String -> Int -> Int -> Int -> Int
+let move flat width position direction =
+  let height = String.length flat / width
+  let (dr, dc) = offset direction
+  let row = position / width
+  let column = position % width
+  let target_row = row + dr
+  let target_column = column + dc
+  if target_row >= 0 && target_row < height && target_column >= 0 && target_column < width then
+    let target = target_row * width + target_column
+    if cell flat target == "#" then position else target
+  else
+    position
+
+step : String -> Int -> List Int -> Int -> List Int
+let step flat width config direction = List.map (move flat width _ direction) config |> List.sort
+
+shelter_distances : String -> Int -> Int -> List Int -> HashMap.HashMap EqHash.Canonical Int Int
+let shelter_distances flat width height shelter_cells =
+  visit :
+    List Int ->
+    Int ->
+    HashMap.HashMap EqHash.Canonical Int Int ->
+    HashMap.HashMap EqHash.Canonical Int Int
+  let rec visit frontier distance table =
+    if List.is_empty frontier then
+      table
+    else
+      let table_next = List.fold_left (HashMap.insert _2 distance _1) table frontier
+      let next =
+        List.flat_map (neighbors _ width height) frontier
+        |> List.filter (fun index -> cell flat index != "#" && not (HashMap.has index table_next))
+        |> List.dedupe
+      visit next (distance + 1) table_next
+  visit (List.dedupe shelter_cells) 0 HashMap.empty
+
+heuristic : HashMap.HashMap EqHash.Canonical Int Int -> List Int -> Int
+let heuristic table config =
+  List.fold_left
+    (fun far position ->
+      let distance = Option.with_default 1000000 (HashMap.get position table)
+      if distance > far then distance else far
+    )
+    0
+    config
+
+is_goal : List Int -> List Int -> Bool
+let is_goal config shelter_cells = List.all (List.contains _ shelter_cells) config
+
+type alias SearchState = { config : List Int; steps : Int }
+
+type alias SearchBoard = {
+  flat : String
+  width : Int
+  distances : HashMap.HashMap EqHash.Canonical Int Int
+  shelter_cells : List Int
+}
+
+expand :
+  SearchBoard ->
+  SearchState ->
+  PriorityQueue.PriorityQueue Int SearchState ->
+  HashMap.HashMap EqHash.Canonical (List Int) Int ->
+  (PriorityQueue.PriorityQueue Int SearchState, HashMap.HashMap EqHash.Canonical (List Int) Int)
+let expand board state queue seen =
+  List.fold_left
+    (fun (queue, seen) direction ->
+      let next_config = step board.flat board.width state.config direction
+      let next_steps = state.steps + 1
+      match HashMap.get next_config seen with
+      | Some known ->
+        if known <= next_steps then
+          (queue, seen)
+        else
+          let seen_next = HashMap.insert next_config next_steps seen
+          let next_state = { config = next_config; steps = next_steps }
+          (
+            PriorityQueue.push
+              (next_steps + heuristic board.distances next_config)
+              next_state
+              queue,
+            seen_next,
+          )
+      | None ->
+        let seen_next = HashMap.insert next_config next_steps seen
+        let next_state = { config = next_config; steps = next_steps }
+        (
+          PriorityQueue.push (next_steps + heuristic board.distances next_config) next_state queue,
+          seen_next,
+        )
+    )
+    (queue, seen)
+    (List.range 0 4)
+
+search :
+  SearchBoard ->
+  PriorityQueue.PriorityQueue Int SearchState ->
+  HashMap.HashMap EqHash.Canonical (List Int) Int ->
+  Int
+let rec search board queue seen =
+  match PriorityQueue.pop queue with
+  | None -> -1
+  | Some ((_, state), rest) ->
+    match HashMap.get state.config seen with
+    | Some best ->
+      if best != state.steps then
+        search board rest seen
+      else if is_goal state.config board.shelter_cells then
+        state.steps
+      else
+        let (next_queue, next_seen) = expand board state rest seen
+        search board next_queue next_seen
+    | None -> search board rest seen
+
+/// The fewest broadcast instructions for one region.
+min_broadcast_region : String -> Int
+let min_broadcast_region block =
+  let lines = String.lines block
+  let flat = String.join "" lines
+  let width = Option.with_default 0 (Option.map String.length (List.head lines))
+  let height = List.length lines
+  let starts = List.sort (robots flat)
+  let goals = shelters flat
+  if List.is_empty starts then
+    0
+  else
+    let table = shelter_distances flat width height goals
+    let board = { flat = flat; width = width; distances = table; shelter_cells = goals }
+    let initial = { config = starts; steps = 0 }
+    let queue = PriorityQueue.push (heuristic table starts) initial PriorityQueue.empty
+    let seen = HashMap.insert starts 0 HashMap.empty
+    search board queue seen
+
+/// The product of every region's minimum broadcast instructions.
+part2 : String -> String
+let part2 text =
+  String.split "\n\n" (String.trim text)
+  |> List.filter (!= "")
+  |> List.map min_broadcast_region
+  |> List.fold_left (fun product moves -> product * big moves) 1n
+  |> BigInt.to_string

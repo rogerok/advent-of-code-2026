@@ -1,0 +1,50 @@
+/// Day 4: the shortest instruction sequence for each barcode.
+module Aoc.Day04 exposing (part1, part2)
+
+import List
+import String
+
+/// Whether `period` colors can cover every known color in the barcode.
+valid_period : List String -> Int -> Bool
+let valid_period colors period =
+  scan : Int -> List (Option String) -> Bool
+  let rec scan index pattern =
+    match List.get index colors with
+    | None -> true
+    | Some color ->
+      if color == "?" then
+        scan (index + 1) pattern
+      else
+        match List.get (index % period) pattern with
+        | Some None -> scan (index + 1) (List.set (index % period) (Some color) pattern)
+        | Some (Some known) -> known == color && scan (index + 1) pattern
+        | None -> false
+  scan 0 (List.repeat period None)
+
+/// The smallest number of instructions for one barcode.
+min_period : String -> Int
+let min_period barcode =
+  let colors = String.chars barcode
+  let length = List.length colors
+  search : Int -> Int
+  let rec search period =
+    if period > length then
+      length
+    else if valid_period colors period then
+      period
+    else
+      search (period + 1)
+  search 1
+
+/// The total number of instructions over all barcodes.
+part1 : String -> Int
+let part1 text =
+  String.lines (String.trim text)
+  |> List.map String.trim
+  |> List.filter (!= "")
+  |> List.map min_period
+  |> List.sum
+
+/// The shortest instructions for the document as one long barcode.
+part2 : String -> Int
+let part2 text = min_period (String.lines text |> List.map String.trim |> String.join "")

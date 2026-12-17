@@ -1,0 +1,105 @@
+/// Day 5: numbers reachable with at most three fancy microwave buttons.
+module Aoc.Day05 exposing (part1, part2)
+
+import EqHash
+import HashSet
+import List
+import Option
+import String
+
+type Button = Append Int | Multiply Int | Divide Int | Replace Int Int | Octal | Backspace
+
+number : String -> Int
+let number text = Option.with_default 0 (Int.parse text)
+
+/// The button a bracketed token names.
+button : String -> Button
+let button token =
+  match String.index_of "->" token with
+  | Some at ->
+    Replace
+      (number (String.slice 0 at token))
+      (number (String.slice (at + 2) (String.length token) token))
+  | None ->
+    if token == "oct" then
+      Octal
+    else if token == "bksp" then
+      Backspace
+    else if String.starts_with "*" token then
+      Multiply (number (String.slice 1 (String.length token) token))
+    else if String.starts_with "/" token then
+      Divide (number (String.slice 1 (String.length token) token))
+    else
+      Append (number token)
+
+/// All buttons of the input.
+buttons : String -> List Button
+let buttons text =
+  String.split " " (String.trim text)
+  |> List.filter (!= "")
+  |> List.map (fun token -> String.slice 1 (String.length token - 1) token)
+  |> List.map button
+
+octal : Int -> Int
+let octal value =
+  step : Int -> Int -> Int -> Int
+  let rec step remaining place total =
+    if remaining == 0 then
+      total
+    else
+      step (remaining / 8) (place * 10) (total + remaining % 8 * place)
+  step value 1 0
+
+/// What pressing the button does to the display.
+press : Button -> Int -> Int
+let press button value =
+  match button with
+  | Append digit -> number (show value ++ show digit)
+  | Multiply factor -> value * factor
+  | Divide divisor -> value / divisor
+  | Replace old_digit new_digit ->
+    number (String.replace_all (show old_digit) (show new_digit) (show value))
+  | Octal -> octal value
+  | Backspace -> value / 10
+
+/// The displays after one more press from any of `values`.
+press_all : List Button -> List Int -> List Int
+let press_all choices values = List.flat_map (fun value -> List.map (press _ value) choices) values
+
+/// Every distinct number reachable in at most three presses.
+reachable : List Button -> List Int
+let reachable choices =
+  let first = List.dedupe (press_all choices [0])
+  let second = List.dedupe (press_all choices first)
+  let third = List.dedupe (press_all choices second)
+  List.dedupe ([0] ++ first ++ second ++ third)
+
+/// The sum of all numbers reachable in at most three presses.
+part1 : String -> Int
+let part1 text = List.sum (reachable (buttons text))
+
+/// What pressing a button does while the four-digit screen can show it.
+press_limited : Button -> Int -> Int
+let press_limited choice value =
+  let next = press choice value
+  if next > 9999 || next < 0 then value else next
+
+/// Every number reachable with any number of presses on the four-digit screen.
+reachable_any : List Button -> Int
+let reachable_any choices =
+  visit : List Int -> HashSet.HashSet EqHash.Canonical Int -> Int
+  let rec visit frontier visited =
+    match frontier with
+    | [] -> List.sum (HashSet.to_list visited)
+    | [value, ...rest] ->
+      let next =
+        List.map (press_limited _ value) choices
+        |> List.filter (fun candidate -> not (HashSet.member candidate visited))
+        |> List.dedupe
+      let visited_next = List.fold_left (HashSet.insert _2 _1) visited next
+      visit (rest ++ next) visited_next
+  visit [0] (HashSet.insert 0 HashSet.empty)
+
+/// The sum of every number reachable in any number of presses.
+part2 : String -> Int
+let part2 text = reachable_any (buttons text)

@@ -1,0 +1,24 @@
+schema-version = 1
+
+[project]
+kind = "app"
+entry = "App.Main"
+source-dir = "src"
+test-dir = "test"
+
+[build]
+out-dir = "dist"
+profile = "debug"
+target = "js"
+
+[tools]
+"flick/js" = ["pnpm"]
+
+[scripts]
+fix = "flick fmt"
+lint = ["flick fmt --check", "flick check --warnings-as-errors"]
+test = "flick test"
+ci = ["@lint", "@test"]
+
+[lint]
+short-functions = "require"

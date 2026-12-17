@@ -1,0 +1,36 @@
+/// Day 1: the three most common IDs.
+module Aoc.Day01 exposing (part1, part2)
+
+import List
+import NonEmpty
+import String
+
+/// One ID per line.
+ids : String -> List Int
+let ids text =
+  String.lines (String.trim text)
+  |> List.filter_map (fun line -> Int.parse (String.trim line))
+
+/// Each distinct ID and how many times it appears.
+frequencies : List Int -> List (Int, Int)
+let frequencies values =
+  List.group (List.sort values)
+  |> List.map (NonEmpty.head _1, NonEmpty.length _1)
+
+/// The product of the three most common IDs.
+part1 : String -> Int
+let part1 text =
+  frequencies (ids text)
+  |> List.sort_by (fun (_, left) (_, right) -> compare right left)
+  |> List.take 3
+  |> List.map (fun (id, _) -> id)
+  |> List.product
+
+/// The product of the three least common IDs.
+part2 : String -> Int
+let part2 text =
+  frequencies (ids text)
+  |> List.sort_by (fun (_, left) (_, right) -> compare left right)
+  |> List.take 3
+  |> List.map (fun (id, _) -> id)
+  |> List.product

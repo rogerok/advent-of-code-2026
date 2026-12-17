@@ -1,0 +1,30 @@
+module Aoc.Day03Test
+
+import Aoc.Day03 exposing (part1, part2)
+import Test exposing (expect, to)
+
+let full = "#####\n#####\n#####\n#####\n#####\n"
+
+suite "day 3" {
+  test "a full five by five grid has thirty squares" {
+    expect (part1 full) |> to.equal 30
+  }
+  test "the five-pointed example has five squares" {
+    expect (part1 "#.#.#\n.....\n#.#.#\n.....\n#.#.#\n") |> to.equal 5
+  }
+  test "a grid without trees has none" {
+    expect (part1 "....\n....\n....\n") |> to.equal 0
+  }
+  test "a rotated square in the corner" {
+    expect (part2 ".#...\n....#\n.....\n#....\n...#.\n") |> to.equal 1
+  }
+  test "a full five by five grid has fifty squares" {
+    expect (part2 "#####\n#####\n#####\n#####\n#####\n") |> to.equal 50
+  }
+  test "a full seven by seven grid has 196 squares" {
+    expect (part2 "#######\n#######\n#######\n#######\n#######\n#######\n#######\n") |> to.equal 196
+  }
+  test "the five-square sample" {
+    expect (part2 "#.###\n.##.#\n##.##\n.#.#.\n.##.#\n") |> to.equal 5
+  }
+}

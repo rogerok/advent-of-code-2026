@@ -1,0 +1,116 @@
+/// Day 3: squares whose four corners are trees.
+module Aoc.Day03 exposing (part1, part2)
+
+import EqHash
+import HashSet
+import List
+import Option
+import String
+
+/// Whether the grid has a tree at the row and column.
+tree : List (List Bool) -> Int -> Int -> Bool
+let tree grid row column =
+  match List.get row grid with
+  | Some line -> Option.with_default false (List.get column line)
+  | None -> false
+
+/// The map with one boolean per cell.
+parse : String -> List (List Bool)
+let parse text =
+  String.lines (String.trim text)
+  |> List.map (String.chars _1 |> List.map (== "#"))
+
+/// The first row's columns.
+width : List (List Bool) -> Int
+let width grid = Option.with_default 0 (List.map List.length grid |> List.head)
+
+/// Squares whose top and bottom rows are these two rows.
+count_pair : List (List Bool) -> Int -> Int -> Int
+let count_pair grid top bottom =
+  let distance = bottom - top
+  List.range 0 (width grid - distance)
+  |> List.count_by (fun column ->
+    tree grid top column
+      && tree grid bottom column
+      && tree grid top (column + distance)
+      && tree grid bottom (column + distance)
+  )
+
+/// All squares in the map.
+part1 : String -> Int
+let part1 text =
+  let grid = parse text
+  let height = List.length grid
+  List.range 0 height
+  |> List.fold_left
+    (fun total top ->
+      List.fold_left
+        (fun total bottom -> total + count_pair grid top bottom)
+        total
+        (List.range (top + 1) height)
+    )
+    0
+
+type alias Point = (Int, Int)
+
+/// Every tree, with its row and column.
+trees : List (List Bool) -> List Point
+let trees grid =
+  List.concat
+    (List.map_indexed
+      (fun row cells ->
+        List.map_indexed (fun column tree -> if tree then Some (row, column) else None) cells
+        |> List.filter_map identity
+      )
+      grid)
+
+/// The trees as encoded indexes into the grid.
+tree_set : Int -> List Point -> HashSet.HashSet EqHash.Canonical Int
+let tree_set width trees =
+  List.fold_left
+    (fun set (row, column) -> HashSet.insert (row * width + column) set)
+    HashSet.empty
+    trees
+
+in_bounds : Int -> Int -> Point -> Bool
+let in_bounds height width (row, column) = row >= 0 && row < height && column >= 0 && column < width
+
+has_tree : Int -> HashSet.HashSet EqHash.Canonical Int -> Point -> Bool
+let has_tree width set (row, column) = HashSet.member (row * width + column) set
+
+/// The number of squares this ordered pair of tree corners is a side of.
+side_hits : Int -> Int -> HashSet.HashSet EqHash.Canonical Int -> Point -> Point -> Int
+let side_hits height width set (ar, ac) (br, bc) =
+  let dr = br - ar
+  let dc = bc - ac
+  if dr == 0 && dc == 0 then
+    0
+  else
+    let check (vr, vc) =
+      let c = (br + vr, bc + vc)
+      let d = (ar + vr, ac + vc)
+      if in_bounds height width c
+        && in_bounds height width d
+        && has_tree width set c
+        && has_tree width set d then
+        1
+      else
+        0
+    check (dc, -dr) + check (-dc, dr)
+
+/// All squares whose four corners are trees, at any rotation.
+part2 : String -> Int
+let part2 text =
+  let grid = parse text
+  let height = List.length grid
+  let width = width grid
+  let points = trees grid
+  let set = tree_set width points
+  let ordered =
+    List.fold_left
+      (fun total a ->
+        List.fold_left (fun total b -> total + side_hits height width set a b) total points
+      )
+      0
+      points
+  ordered / 8

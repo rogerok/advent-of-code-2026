@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@flick-lang/runtime':
+        specifier: 0.3.0
+        version: 0.3.0
+
+packages:
+
+  '@flick-lang/runtime@0.3.0':
+    resolution: {integrity: sha512-sNE5a+WCe1lUJNJu6b3jwAJKXhzp4ZOo2dZyqBKc62Z4IwthF05u9dt24QEhX+j3MpkyohKeO995mfeZv5IScQ==}
+    peerDependencies:
+      react: ^19.0.0
+      react-dom: ^19.0.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+
+snapshots:
+
+  '@flick-lang/runtime@0.3.0': {}
